@@ -1,0 +1,46 @@
+name: build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml 钉的是 1.98.1，未必已上架；统一用 +stable（workspace 只要 1.88）
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          rustup default stable
+          cargo +stable --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: betterVIctory
+
+      - name: Build victory.exe
+        run: cargo +stable build --release --locked -p victory
+
+      # 按启动脚本的目录假设组装：scripts\ 的上一级是仓库根，
+      # 根下要有 target\release\victory.exe 和 game_dir.txt
+      - name: Assemble playable package
+        shell: pwsh
+        run: |
+          $out = "dist\betterVIctory"
+          New-Item -ItemType Directory -Force -Path "$out\scripts" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$out\target\release" | Out-Null
+          Copy-Item "target\release\victory.exe" "$out\target\release\" -Force
+          Copy-Item PLAY_FRAMEGEN.cmd, Play-VIctory.cmd, Get-NVIDIA-DLSS.cmd, victory.example.toml, README.md "$out\" -Force
+          Copy-Item "scripts\*" "$out\scripts\" -Recurse -Force
+          Copy-Item "docs" "$out\docs" -Recurse -Force
+          Set-Content -LiteralPath "$out\game_dir.txt" -Value 'D:\GTA6.Xbox.v1.0.2.1-CYBERLEEK' -Encoding UTF8
+          Get-ChildItem -LiteralPath "$out\target\release" | ForEach-Object { "{0}  {1:N0} bytes" -f $_.Name, $_.Length }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: betterVIctory-win64
+          path: dist\betterVIctory
+          if-no-files-found: error
